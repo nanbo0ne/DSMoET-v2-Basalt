@@ -1,0 +1,15 @@
+# Exact bytes are pinned by SOURCE.sha256, including embedded license files.
+* -text
+*.py diff
+*.md diff
+*.html diff
+*.js diff
+*.css diff
+*.cu diff
+*.cuh diff
+*.hpp diff
+*.cpp diff
+*.cmd diff
+*.json diff
+*.woff2 binary
+*.png binary

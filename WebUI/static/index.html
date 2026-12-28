@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>DSMoET v2 · DeepSeek V4 Flash</title>
+<link rel="icon" href="/static/mark.svg" type="image/svg+xml">
+<link rel="preload" href="/static/vendor/outfit-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/vendor/katex/dist/katex.min.css">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/conversation.css">
+<link rel="stylesheet" href="/static/dashboard.css">
+<script src="/static/theme.js"></script>
+<script src="/static/vendor/marked.js" defer></script>
+<script src="/static/vendor/katex/dist/katex.min.js" defer></script>
+<script src="/static/app.js" type="module"></script>
+</head>
+<body>
+<div class="shell">
+  <aside id="rail" class="rail">
+    <div class="brand"><img src="/static/mark.svg" width="32" height="32" alt=""><strong>DSMoET</strong><small>v2</small><button class="icon-btn push" id="collapse" title="收起侧栏" aria-label="收起侧栏" data-i="PanelRightOpen"></button></div>
+    <button id="new" class="new btn" data-i="Plus">新建对话<kbd>Ctrl K</kbd></button>
+    <div class="label-row"><span>对话记录</span><button id="search" class="icon-btn" title="搜索对话" aria-label="搜索对话" data-i="Search" data-size="16"></button></div>
+    <input id="filter" placeholder="搜索标题和内容" aria-label="搜索对话记录" hidden>
+    <div id="history" class="history"></div>
+    <div class="rail-end">
+      <button class="queue-link" id="queue-link" data-page="perf" hidden data-i="Activity"><span id="queue-text"></span><span class="push" data-i="ChevronRight"></span></button>
+      <button id="machine" class="machine" data-page="perf" title="查看本机性能">
+        <div class="line"><span data-i="CircuitBoard" data-size="17" class="line" id="card-brand">RTX PRO 6000</span><span class="push" id="card-temp">—</span></div>
+        <div class="tiny-row">显存<span id="card-vram"></span></div><div class="track"><i id="card-vbar"></i></div>
+        <div class="tiny-row">内存<span id="card-ram"></span></div><div class="track gray"><i id="card-rbar"></i></div>
+      </button>
+      <div class="rail-bottom">
+        <button class="subtle" id="prefs" data-i="Settings" data-size="17">设置</button>
+        <button class="icon-btn push" id="theme" title="切换外观" aria-label="切换外观"></button>
+        <button class="icon-btn danger" id="power" title="退出服务并释放模型" aria-label="退出服务" data-i="Power" data-size="17"></button>
+      </div>
+    </div>
+  </aside>
+  <div id="veil" class="veil" hidden></div>
+  <main>
+    <header id="top">
+      <button id="expand" class="icon-btn" data-i="PanelRightOpen" aria-label="展开侧栏" title="展开侧栏"></button>
+      <nav aria-label="控制台视图">
+        <button data-page="chat" data-i="MessageSquareText" data-size="17" class="selected">对话</button>
+        <button data-page="perf" data-i="Activity" data-size="17">性能</button>
+        <button data-page="api" data-i="CodeXml" data-size="18">API 接入</button>
+      </nav>
+      <div class="line controls push">
+        <button id="badge" class="status" data-page="perf"><i class="dot"></i><span id="state">连接中</span></button>
+        <button class="btn primary" id="model-action" disabled>加载模型</button>
+        <button class="icon-btn" id="config" title="推理与加载设置" aria-label="推理与加载设置" data-i="SlidersHorizontal" data-size="20"></button>
+      </div>
+    </header>
+    <button class="banner" id="load-status" data-page="perf" hidden><span class="spinner"></span><span id="phase"></span><span id="load-percent" class="push"></span><div class="track"><i id="load-bar"></i></div></button>
+    <div class="alert" id="alert" hidden><span data-i="TriangleAlert"></span><span id="error-msg"></span><button id="dismiss" class="icon-btn push" aria-label="忽略" data-i="X"></button></div>
+    <section class="view chat blank" id="chat">
+      <div class="chat-header" id="chat-header" hidden>
+        <button class="text-title" id="chat-title" title="重命名"></button>
+        <button class="icon-btn push" id="export" title="导出 Markdown" aria-label="导出 Markdown" data-i="Download"></button>
+        <button class="icon-btn" id="edit-title" title="重命名" aria-label="重命名" data-i="Pencil" data-size="16"></button>
+        <button class="icon-btn danger" id="remove" aria-label="删除本对话" title="删除本对话" data-i="Trash2" data-size="16"></button>
+      </div>
+      <div id="thread" class="thread" hidden><article id="messages" class="reading"></article></div>
+      <div class="compose-area">
+        <div class="welcome">
+          <svg id="terrain" viewBox="0 0 660 140" aria-hidden="true"></svg>
+          <h1>DeepSeek V4 Flash <span>Preview</span></h1>
+          <div class="welcome-sub">Basalt 高保真<i></i><span class="ctx">204,800</span> 上下文<i></i>本地推理</div>
+        </div>
+        <div class="compose-wrap reading">
+          <button id="latest" class="icon-btn" title="回到最新" aria-label="滚动到底部" hidden data-i="ArrowDown"></button>
+          <div id="compose" class="compose">
+            <div id="attachments" hidden></div>
+            <textarea id="input" rows="2" spellcheck="false" placeholder="输入消息，或拖入文本文件…" aria-label="输入消息"></textarea>
+            <div class="toolbar">
+              <label class="icon-btn" for="attach" title="添加文本文件" aria-label="添加文本文件" tabindex="0" data-i="Paperclip" data-size="19"></label>
+              <input id="attach" type="file" accept=".txt,.md,.json,.log,.csv,.py,.js,.ts,.html,.xml,.css,.yaml,.yml,.toml,.cpp,.c,.h,.rs,.java,.tex" hidden multiple>
+              <div class="mode-box">
+                <button id="mode" aria-haspopup="true" aria-expanded="false" class="mode-btn"><span data-i="Brain"></span><span id="mode-label">直接回答</span><span data-i="ChevronDown" data-size="14"></span></button>
+                <div id="mode-menu" class="menu" hidden></div>
+              </div>
+              <button id="ctx-counter" class="context push" title="当前对话输入，包括首发模板和系统提示"><span id="used">0</span><em>/</em><span class="ctx">204,800</span><i id="ring"></i></button>
+              <button id="send" class="send" aria-label="发送消息" title="发送 · Enter" disabled data-i="ArrowUp" data-size="22"></button>
+            </div>
+          </div>
+          <div class="chips" id="chips">
+            <button data-sample="0" data-i="BookOpen" data-size="16">小说创作</button>
+            <button data-sample="1" data-i="CodeXml" data-size="17">分析代码</button>
+            <button data-sample="2" data-i="Brain" data-size="16">逻辑推理</button>
+            <button data-sample="3" data-i="FileText" data-size="16">整理长文</button>
+          </div>
+          <div class="hint" id="chat-hint" hidden>Enter 发送<span>·</span>Shift + Enter 换行<span>·</span>对话仅保存在当前浏览器</div>
+        </div>
+      </div>
+    </section>
+    <section class="view panel" id="perf" hidden>
+      <div class="inner">
+        <div class="page-head"><div><h2>性能监控</h2><p id="gpu-full">GPU 0</p></div>
+          <button class="btn small" data-i="Download" data-size="16" id="metrics-export">导出快照</button></div>
+        <div id="engine-line" class="line"></div>
+        <div class="metrics" id="metrics"></div>
+        <div class="two">
+          <div class="card">
+            <div class="section-title"><h3>推理速度</h3><small>近 60 秒 · token/s</small></div>
+            <div class="chart" id="chart-speed"></div>
+          </div>
+          <div class="card">
+            <div class="section-title"><h3>显存与主存</h3><small>近 60 秒 · GiB</small></div>
+            <div class="chart" id="chart-memory"></div>
+          </div>
+        </div>
+        <div class="card section">
+          <div class="section-title"><h3>请求队列 <span class="count" id="queue-count">0</span></h3><small>单路生成 · 按提交顺序处理</small></div>
+          <div id="queue-list"></div>
+        </div>
+        <div class="two">
+          <div class="card">
+            <div class="section-title"><h3>GPU 负载</h3><small>近 60 秒 · %</small></div>
+            <div class="chart" id="chart-gpu"></div>
+          </div>
+          <div class="card">
+            <div class="section-title"><h3>PCIe 整卡传输</h3><small>近 60 秒 · GiB/s</small></div>
+            <div class="chart" id="chart-pcie"></div>
+          </div>
+        </div>
+        <div id="hardware" class="hardware card"></div>
+        <div class="card section">
+          <div class="section-title"><h3>专家调用</h3><small id="call-caption"></small></div>
+          <div id="routes"></div>
+          <p class="note">每个解码步骤执行 43 层，每层选中 6 个路由专家。传输量只计引擎记录的专家权重，不含其他 PCIe 流量。</p>
+          <div class="divider"></div>
+          <div class="section-title"><h3>权重精度分布</h3><small>固定分配 · 43 层 × 256 个专家</small></div>
+          <div class="map-key" id="map-key"></div>
+          <div class="map-area"><div class="map-ys"><span>0</span><span>10</span><span>21</span><span>32</span><span>42</span></div>
+          <canvas width="2048" height="430" id="expert-map" role="img" aria-label="各层专家的固定精度分配"></canvas>
+          </div>
+          <p id="map-cell" class="note">将鼠标移至图中，查看每个专家的精度。</p>
+        </div>
+        <div class="card section">
+          <div class="section-title"><h3>最近请求</h3><small>仅展示本次启动的统计量</small></div>
+          <div id="recent"></div>
+        </div>
+        <details class="card section" id="engine-more"><summary>引擎与加载参数</summary><div id="engine-params"></div></details>
+      </div>
+    </section>
+    <section class="view panel" id="api" hidden>
+      <div class="inner api-inner">
+        <div class="page-head"><div><h2>API 接入</h2><p>在本机客户端选择 OpenAI 兼容接口。</p></div>
+          <button class="btn primary" data-i="Play" data-size="15" id="api-test">测试对话</button></div>
+        <div class="card credentials" id="credentials"></div>
+        <div class="test-response" id="test-response" hidden></div>
+        <div class="card section">
+          <div class="section-title"><h3>请求示例</h3><button class="subtle" id="code-copy" data-i="Copy" data-size="15">复制代码</button></div>
+          <div class="tabs" id="samples"><button data-lang="python" class="selected">Python</button><button data-lang="powershell">PowerShell</button><button data-lang="curl">cURL</button></div>
+          <pre id="sample-code"></pre>
+        </div>
+        <div class="card section">
+          <h3>服务接口</h3>
+          <div id="endpoints"></div>
+          <div class="divider"></div>
+          <h3>思考与工具</h3>
+          <p>默认直接回答。用 <code>reasoning_effort</code> 选择 <code>none</code>、<code>high</code> 或 <code>max</code>。客户端没有该选项时，复制带后缀的模型名。</p>
+          <div class="api-aliases" id="aliases"></div>
+          <p>思考内容单独放在 <code>reasoning_content</code>。接受 <code>tools</code> 函数定义与 <code>tool_choice: auto</code>，工具由客户端执行。仅接收文本，不支持图片、语音或强制 JSON。</p>
+          <p>本页聊天设置只影响网页。API 省略采样参数时使用贪心解码，省略输出长度时生成到结束标记或剩余上下文用完。</p>
+        </div>
+      </div>
+    </section>
+    <footer>
+      <button class="footer-link" data-page="perf"><span data-i="Activity" data-size="16"></span><span id="footer-label">就绪后显示速度</span></button>
+      <span id="footer-speed"></span><span id="footer-ttft"></span><span id="footer-transfer"></span>
+      <button class="footer-link push" id="copy-base" title="复制 API 基址" data-i="Link" data-size="14"><span id="footer-base"></span></button>
+    </footer>
+  </main>
+</div>
+<dialog id="settings" class="drawer">
+  <div class="drawer-head"><h2>设置</h2><button data-close aria-label="关闭设置" data-i="X" class="icon-btn push"></button></div>
+  <div class="drawer-content">
+    <h3>模型加载</h3>
+    <p class="note">DeepSeek V4 Flash 首发 Preview · Basalt</p>
+    <div class="context-setting"><label for="ctx-input">上下文长度</label>
+      <input type="number" id="ctx-input" min="2048" step="128" max="204800" value="204800"></div>
+    <div class="choice-row" id="lengths"><button data-len="32768">32K</button><button data-len="65536">64K</button><button data-len="131072">128K</button><button data-len="204800">200K</button></div>
+    <p class="note" id="load-help"></p>
+    <div id="resources" class="resources"></div>
+    <button class="btn full" id="drawer-action">加载模型</button>
+    <div class="divider"></div>
+    <div class="section-title"><h3>网页对话</h3><button class="subtle" id="reset" data-i="Undo2" data-size="15">恢复默认</button></div>
+    <label for="system">系统提示</label>
+    <textarea id="system" placeholder="可选，指定语气、角色或写作方式" rows="3"></textarea>
+    <div class="field-title">思考强度</div>
+    <div id="efforts" class="choice-row"></div>
+    <div id="ranges"></div>
+    <div class="double-fields">
+      <label>输出上限<input id="cap" type="number" min="1" max="204800" placeholder="不限"></label>
+      <label>随机种子<input id="seed" type="number" placeholder="随机"></label>
+    </div>
+    <p class="note" id="sampler-note"></p>
+    <div class="divider"></div>
+    <h3>显示与存储</h3>
+    <div id="switches"></div>
+    <p class="note">对话记录保存在当前浏览器。卸载模型保留对话，退出服务会清除本次性能历史。</p>
+    <button id="erase" class="btn full danger" data-i="Trash2" data-size="16">清空网页对话</button>
+    <div class="version">DSMoET v2 · Basalt 16c67cba · 本地版</div>
+  </div>
+</dialog>
+<dialog id="confirm" class="modal"><h3 id="confirm-title"></h3><p id="confirm-note"></p><input id="confirm-input" maxlength="100" aria-label="对话标题" hidden><div class="line"><button class="btn push" id="no">取消</button><button class="btn primary" id="yes">确定</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+<div id="closed" hidden><img src="/static/mark.svg" width="46" height="46" alt=""><h2>控制台已退出</h2><p>可以关闭此页。下次启动后，刷新即可重新连接。</p><button id="reconnect" class="btn primary">重新连接</button></div>
+<noscript>请开启 JavaScript 使用本地控制台。</noscript>
+</body>
+</html>

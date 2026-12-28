@@ -1,0 +1,11 @@
+{
+ "source": "f3008",
+ "promoted": 3008,
+ "rare": 1632,
+ "reserve": 4.06,
+ "gain2": 1.075,
+ "iq_gain": 1.024,
+ "slots": 4,
+ "module": "small4",
+ "modulated": false
+}
