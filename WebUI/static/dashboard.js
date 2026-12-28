@@ -2,7 +2,7 @@ import {element as el,action,icon,copy,fmt,dec,$,put,date,id,saveText,api,MODEL}
 
 const colors=['var(--mx)','var(--iq)','var(--w2)'];
 const names=['MXFP4','IQ3_XXS','W2.25'];
-const actions={none:'直接',high:'High',max:'Max'};
+const actions={none:'关闭思考',high:'High',max:'Max'};
 const reasons={stop:'完成',length:'达上限',tool_calls:'工具',cancelled:'已取消',error:'失败'};
 const endpoints=[
  ['GET','/v1/models','列出模型和思考档位'],['POST','/v1/chat/completions','多轮对话 · 支持 SSE'],['POST','/v1/completions','纯文本补全 · 支持 SSE'],

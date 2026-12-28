@@ -1,15 +1,15 @@
 import {element as el, $, put, icon, api, fmt, dec, toast} from './common.js';
 export const modes=[['none','直接回答','跳过思考，快速作答'],['high','High','先思考，再回答'],['max','Max','使用首发模板的最高强度']];
-const defaults={effort:'none',temperature:0,top_p:1,top_k:0,repeat_penalty:1,seed:null,cap:null,
+const defaults={effort:'none',temperature:1,top_p:1,top_k:0,repeat_penalty:1,presence_penalty:0,frequency_penalty:0,seed:null,cap:null,
   context:204800,system:'',math:true,thought:false,cache_prompt:true,enter:true};
 export const settings={...defaults};
-try{const saved=JSON.parse(localStorage.getItem('ds2.prefs'));if(saved)for(const k of Object.keys(defaults))if(k in saved)settings[k]=saved[k]}catch{}
+try{const saved=JSON.parse(localStorage.getItem('ds2.prefs'));if(saved)for(const k of Object.keys(defaults))if(k in saved && !(k==='temperature' && saved[k]===0 && !saved.samplerV2))settings[k]=saved[k]}catch{}
 if(!modes.some(m=>m[0]===settings.effort))settings.effort='none';
 let onChange=()=>{},last;
-const ranges=[['temperature','温度',0,2,.05],['top_p','Top P',.05,1,.01],['top_k','Top K',0,200,1],['repeat_penalty','重复惩罚',.7,1.5,.01]];
+const ranges=[['temperature','温度',0,2,.05],['top_p','Top P',.05,1,.01],['top_k','Top K',0,200,1],['repeat_penalty','重复惩罚',.7,1.5,.01],['presence_penalty','存在惩罚',-2,2,.05],['frequency_penalty','频率惩罚',-2,2,.05]];
 const toggles=[['thought','生成时展开思考内容'],['math','渲染数学公式'],['cache_prompt','复用连续对话的前缀'],['enter','按 Enter 发送']];
 function store(key){
-  try{localStorage.setItem('ds2.prefs',JSON.stringify(settings))}catch{}
+  try{localStorage.setItem('ds2.prefs',JSON.stringify({...settings,samplerV2:true}))}catch{}
   onChange(key);
 }
 export function params(){

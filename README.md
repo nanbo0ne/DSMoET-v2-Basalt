@@ -45,6 +45,22 @@ $body = @{model="deepseek-v4-flash-preview"; reasoning_effort="none"; messages=@
 Invoke-RestMethod -Uri "http://127.0.0.1:18196/v1/chat/completions" -Method Post -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($body))
 ```
 
+## Chatbox 和默认采样
+
+在 Chatbox 桌面版添加 OpenAI API 兼容提供方，API 主机填 `http://127.0.0.1:18196/v1`，路径用 `/chat/completions`，密钥可填 `local`。点「获取」，再用加号添加下列三项。三项共用同一个已加载实例。服务仅监听本机，控制接口仍限制同源。
+
+| 模型 ID | 思考方式 |
+| --- | --- |
+| `deepseek-v4-flash-preview-none` | 直接回答 |
+| `deepseek-v4-flash-preview-high` | High |
+| `deepseek-v4-flash-preview-max` | Max |
+
+带后缀的模型名会覆盖客户端自动填写的思考参数。无后缀的原始 ID 继续支持请求控制，未指定时默认直接回答。首发模板没有独立 Low 档。按[原始模型说明](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash/blob/60d8d70770c6776ff598c94bb586a859a38244f1/README.md)，本地部署使用温度 1.0、Top P 1.0。其余采用中性值，Top K 和 Min P 均为 0，重复惩罚 1，频率、存在惩罚均为 0。网页可重置，客户端传入的采样参数优先。Max 推荐窗口至少 384K，此移植上限为 204800，长推理可能提前用完上下文。
+
+### SSD 写入
+
+新安装在 `Prepare.cmd` 转换时一次性保存低频专家。正常加载直接只读映射模型包，**不用另外生成 10.76 GiB 缓存**。操作系统页面文件、驱动等仍可能写盘。已有旧版双文件实验环境的维护者可参考 [旧版缓存适配](tools/legacy/README.md)。
+
 ## 技术路线与授权
 
 沿用 DSMoET 的混合专家精度思路。v2 采用 [Basalt 指定版本](https://github.com/jesdga95/basalt/tree/16c67cbaebb324311faef42eb4f7e8690ff2c0d4) 的部分源码和针对首发 Flash 的 Windows/CUDA 适配。43 层各 256 个路由专家，每次每层选择 6 个。固定配置共 11,008 个专家，其中 4,288 个保留原生 MXFP4，5,088 个使用 IQ3_XXS，1,632 个使用 W2.25。`Fidelity/recipe.json` 给出精度分配用的编号。FP4 路径使用 Blackwell SM120a 矩阵指令，原生 E8M0 缩放与 NVFP4 格式有区别，低位路径另有量化激活。不要按全量 NVFP4 或全原精度估算质量。

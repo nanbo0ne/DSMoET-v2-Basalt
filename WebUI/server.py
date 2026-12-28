@@ -183,9 +183,18 @@ def create_app(m, port):
             host = req.headers.get("Host", "").lower()
             if host not in hosts:
                 raise Invalid("只接受本机地址。", 403, "bad_host")
-            if req.headers.get("Origin") not in (None, "http://" + host) or req.headers.get(
-                "Sec-Fetch-Site", "none"
-            ) not in ("none", "same-origin"):
+            origin = req.headers.get("Origin")
+            site = req.headers.get("Sec-Fetch-Site", "none")
+            desktop = "chatbox" in req.headers.get("User-Agent", "").lower()
+            # The Electron renderer is a local file. Never allow remote origins or panel controls.
+            client = (req.path.rstrip("/") in ("/v1/models","/models","/v1/v1/models",
+                       "/v1/chat/completions","/chat/completions","/v1/v1/chat/completions","/v1/completions")
+                      and desktop and origin in (None, "file://", "null"))
+            if client:
+                req["desktop_origin"] = origin
+                if req.method == "OPTIONS":
+                    return web.Response(status=204)
+            elif origin not in (None, "http://" + host) or site not in ("none", "same-origin"):
                 raise Invalid("控制台仅允许同源访问。", 403, "bad_origin")
             if (
                 req.method == "POST"
@@ -214,6 +223,14 @@ def create_app(m, port):
         for k, v in SECURITY.items():
             resp.headers.setdefault(k, v)
 
+        if req.get("desktop_origin"):
+            resp.headers.update({
+                "Access-Control-Allow-Origin": req["desktop_origin"],
+                "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+                "Access-Control-Allow-Headers": "Authorization, Content-Type, Accept, X-Requested-With, X-API-Key, X-Title, HTTP-Referer",
+                "Cross-Origin-Resource-Policy": "cross-origin",
+                "Vary": "Origin",
+            })
     app.on_response_prepare.append(safe)
     routes = web.RouteTableDef()
 
@@ -328,6 +345,10 @@ def create_app(m, port):
     async def text(req):
         return await complete(req, await body(req), False)
 
+    for route in ("/models", "/v1/v1/models", "/v1/models/", "/models/"):
+        routes.get(route)(models)
+    for route in ("/chat/completions", "/v1/v1/chat/completions", "/v1/chat/completions/"):
+        routes.post(route)(completions)
     app.add_routes(routes)
     return app
 

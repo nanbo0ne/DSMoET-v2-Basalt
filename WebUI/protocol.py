@@ -206,14 +206,17 @@ def prepare(body, tok, ctx, chat=True, estimate=False):
         or any(not isinstance(s, str) or not 0 < len(s) <= 512 for s in stops)
     ):
         raise Invalid("stop 须为非空文本或不超过 16 项的文本列表，每项最多 512 字符。")
-    effort = body.get("reasoning_effort") or ALIASES[model]
-    thinking = body.get("thinking")
-    if thinking is not None:
-        if not isinstance(thinking, dict) or thinking.get("type") not in ("enabled", "disabled"):
-            raise Invalid("thinking.type 应为 enabled 或 disabled。")
-        effort = "none" if thinking["type"] == "disabled" else ("high" if effort == "none" else effort)
-    if effort not in ("none", "high", "max"):
-        raise Invalid("首发 Preview 模板支持 none、high 和 max。")
+    # A suffix is an explicit per-model setting, even when the client injects defaults.
+    effort = ALIASES[model]
+    if model == MODEL:
+        effort = body.get("reasoning_effort") or effort
+        thinking = body.get("thinking")
+        if thinking is not None:
+            if not isinstance(thinking, dict) or thinking.get("type") not in ("enabled", "disabled"):
+                raise Invalid("thinking.type 应为 enabled 或 disabled。")
+            effort = "none" if thinking["type"] == "disabled" else ("high" if effort == "none" else effort)
+        if effort not in ("none", "high", "max"):
+            raise Invalid("首发 Preview 模板支持 none、high 和 max。")
     names = []
     if chat:
         text, names = chat_text(body, effort)
@@ -253,7 +256,7 @@ def prepare(body, tok, ctx, chat=True, estimate=False):
         stop=stops,
         limit=min(cap or classic or ctx, ctx - len(ids)),
         cache=boolean(body, "cache_prompt", True),
-        temperature=number(body, "temperature", 0, 0, 2),
+        temperature=number(body, "temperature", 1, 0, 2),
         top_p=number(body, "top_p", 1, 0, 1),
         top_k=number(body, "top_k", 0, 0, VOCAB, True),
         min_p=number(body, "min_p", 0, 0, 1),

@@ -17,6 +17,9 @@ models/
 weights/
 *.safetensors*
 *.basalt*
+*.cold*
+F3008-W2-v1.json
+F3008-W2-v1.lock
 *.gguf*
 *.pt
 *.bin
