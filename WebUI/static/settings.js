@@ -7,7 +7,7 @@ try{const saved=JSON.parse(localStorage.getItem('ds2.prefs'));if(saved)for(const
 if(!modes.some(m=>m[0]===settings.effort))settings.effort='none';
 let onChange=()=>{},last;
 const ranges=[['temperature','温度',0,2,.05],['top_p','Top P',.05,1,.01],['top_k','Top K',0,200,1],['repeat_penalty','重复惩罚',.7,1.5,.01],['presence_penalty','存在惩罚',-2,2,.05],['frequency_penalty','频率惩罚',-2,2,.05]];
-const toggles=[['thought','生成时展开思考内容'],['math','渲染数学公式'],['cache_prompt','复用连续对话的前缀'],['enter','按 Enter 发送']];
+const toggles=[['thought','生成时展开思考内容'],['math','渲染数学公式'],['cache_prompt','复用相同前缀和 KV 快照'],['enter','按 Enter 发送']];
 function store(key){
   try{localStorage.setItem('ds2.prefs',JSON.stringify({...settings,samplerV2:true}))}catch{}
   onChange(key);

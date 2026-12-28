@@ -157,13 +157,17 @@ async function expertMap(){
   };
   can.onpointerleave=()=>put('map-cell','将鼠标移至图中，查看每个专家的精度。');
 }
+export function prefillProgress(m){
+  const estimate=Math.floor((m.batch||0)*(m.batch_layer||0)/43);
+  return (estimate?'约 ':'')+fmt(m.processed+estimate)+' / '+fmt(m.prompt);
+}
 export function jobText(j){
   const m=j.metrics;
   if(j.cancelling)return '正在停止…';
   if(m.stage==='prefill'){
-    let p=`预填 ${fmt(m.processed)} / ${fmt(m.prompt)}`;
+    let p='预填 '+prefillProgress(m);
     if(m.batch_layer)p+=' · 当前批次第 '+m.batch_layer+' / 43 层';
-    else if(m.cached)p+=' · 复用 '+fmt(m.cached);
+    if(m.cached)p+=' · 复用 '+fmt(m.cached);
     return p;
   }
   if(m.stage==='decode')return `已生成 ${fmt(m.output)} token · ${dec(m.decode)} token/s`;
@@ -223,7 +227,7 @@ export function draw(s,force=false){
   const cards=[
     ['Gauge','生成速度',dec(m.decode),'token/s',m.output?'已生成 '+fmt(m.output)+' token':'解码阶段平均速度'],
     ['Timer','首词延迟',dec(m.ttft,2),'秒',m.queue_s>0?'排队 '+dec(m.queue_s,2)+' 秒':m.answer_s!=null?'正文首字 '+dec(m.answer_s,2)+' 秒':'不含排队与模型加载'],
-    ['Zap','预填速度',dec(m.prefill),'token/s',m.prompt?'输入 '+fmt(m.prompt)+' · 复用 '+fmt(m.cached):'只统计新处理的输入'],
+    ['Zap','平均预填速度',dec(m.prefill),'token/s',m.prompt?'输入 '+fmt(m.prompt)+' · 复用 '+fmt(m.cached)+(m.checkpoints?' · 快照 '+m.checkpoints:''):'只统计新处理的输入'],
     ['Cable','专家传输',dec(m.expert_mib),'MiB/步',m.steps?'合计 '+dec(m.transfer_bytes/2**30,2)+' GiB':'按解码步骤计算']];
   $('metrics').replaceChildren(...cards.map(([ico,key,value,unit,desc])=>{
     const k=el('div','card kpi'),line=el('div','line'),big=el('div','value',value);

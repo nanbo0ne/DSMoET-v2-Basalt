@@ -73,6 +73,7 @@ __global__ void idx_score(F *query,F *weight,half *keys,F *r){
  if(!k)total[w]=val;__syncthreads();
  if(!j){F acc=0;for(int z=0;z<8;z++)acc+=total[z];r[i]=acc;}
 }
+#include "index_mma.cuh"
 static int index_step(int i,int t,F *x,F *qr,F *temp,F *work){
  int n=(t+1)/4;auto l=iw[i];
  F *av=ikv+i*2048,*sc=isc+i*2048;
@@ -85,7 +86,7 @@ static int index_step(int i,int t,F *x,F *qr,F *temp,F *work){
  if(n>512){n=std::min(context/4,((t/2048)+1)*512);
   v8<1024>(qr,l.query,temp,8192);idx_rotate<<<64,128,0,st>>>(temp,0);
   mv(x,l.weight,work,4096,64);
-  idx_score<<<n,256,0,st>>>(temp,work,memoryI[i],rank1);
+  rank_mma<<<n/16,256,0,st>>>(temp,work,memoryI[i],rank1,n);
   size_t want=spacebytes;
   CK(cub::DeviceRadixSort::SortPairsDescending(space,want,rank1,rank2,mapping,order,n,0,32,st));
  }

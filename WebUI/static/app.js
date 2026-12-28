@@ -1,7 +1,7 @@
 import {$,put,icon,symbols,fmt,dec,api,toast} from './common.js';
 import {landscape} from './terrain.js';
 import {settings,settingsUI,resources,context,modal,menu} from './settings.js';
-import {dashboard,draw,lastDone} from './dashboard.js';
+import {dashboard,draw,lastDone,prefillProgress} from './dashboard.js';
 import {initChat,progress,chatChanged} from './chat.js';
 
 let status=null,screen='chat',polling=null,timer,closed=false,dismissed='',loadCommand=null;
@@ -40,7 +40,7 @@ function setAlert(note=''){
 function update(m){
   status=m;
   const h=m.system,loading=m.state==='loading',ready=m.state==='ready',leaving=m.state==='unloading';
-  const labels={ready:m.active?'生成中':'已就绪',loading:'加载中',unloading:'卸载中',idle:'未加载',error:'加载失败',offline:'已断开'};
+  const labels={ready:m.active?'生成中':'已就绪',loading:'加载中',unloading:'卸载中',idle:'未加载',error:'引擎已停止',offline:'已断开'};
   if(ready&&m.active?.metrics.stage==='prefill')labels.ready='预填中';
   if(ready&&m.active&&m.queue.length)labels.ready+=' · '+m.queue.length+' 排队';
   document.body.dataset.state=m.state;put('state',labels[m.state]);
@@ -74,7 +74,7 @@ function update(m){
   put('queue-text',m.queue.length?'1 运行 · '+m.queue.length+' 排队':'1 个请求运行中');
   const j=m.active||lastDone(m),me=j?.metrics;
   put('footer-label',m.active?(me.stage==='prefill'?'正在预填':'正在生成'):j?'上次生成':ready?'等待请求':loading?'正在加载':'本地服务');
-  put('footer-speed',me?.stage==='prefill'?'已处理 '+fmt(me.processed)+' / '+fmt(me.prompt):me?.decode!=null?dec(me.decode)+' token/s':'');
+  put('footer-speed',me?.stage==='prefill'?prefillProgress(me):me?.decode!=null?dec(me.decode)+' token/s':'');
   put('footer-ttft',me?.ttft!=null?'首词 '+dec(me.ttft,2)+' s':'');
   put('footer-transfer',me?.expert_mib!=null?'专家传输 '+dec(me.expert_mib)+' MiB/步':'');
   progress();draw(m);

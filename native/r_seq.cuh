@@ -19,11 +19,12 @@ static size_t count_bank(){
  }
  int n=0;
  for(int i=3;i<41;i++)n+=extra[i].count;
- return ((size_t)n*bytes>=peak)?peak:0;
+ return std::min((size_t)n*bytes,peak);
 }
 static U **full_table;
 static size_t bank_size;
 static int batch_count;
+#include "prefill.cuh"
 __global__ void load_slot(F *h,F *hist,B *emb,const int *pos,const int *ids,int *cursor,bool first){
  int j=blockIdx.x*256+threadIdx.x;
  int slot=*cursor;
@@ -47,25 +48,28 @@ API batch_bytes(int n,size_t *needed){
   auto& p=pool[i];
   if(p.mode)peak=std::max(peak,p.size*(256-p.ng-p.nx));
  }
- *needed=(peak-count_bank())+(size_t)n*(65536+8192+32)+4096;
+ *needed=(peak-count_bank())+(size_t)n*(65536+8192+32)+4096+sizeof(PromptWork);
  return 0;
 }
 API begin_group(int n,int* id,int* pos){
  if(history||!embedding_source||n<1||n>16384)return -62;
  size_t least=0;int status=batch_bytes(n,&least);if(status)return status;
- batch_count=n;bank_size=least-(size_t)n*(65536+8192+32)-4096;
+ batch_count=n;bank_size=least-(size_t)n*(65536+8192+32)-4096-sizeof(PromptWork);
  nbank=0;
  memset(scratch_layer,0,sizeof(scratch_layer));
  if(bank_size)CK(cudaMalloc(&cold_bank,bank_size));
- else if((bank_size=count_bank())){
-  for(int i=3;i<41 && nbank*9633792ull<bank_size;i++){
+ size_t reused=count_bank();
+ if(reused){
+  for(int i=3;i<41 && nbank*9633792ull<reused;i++){
    auto& a=extra[i];if(!a.count)continue;
    scratch_layer[i]=true;
    CK(cudaMemset(a.gpu,0,sizeof(Dyn)));
    a.rec=Recency{};
-   for(int j=0;j<a.count&&nbank*9633792ull<bank_size;j++)slots_bank[nbank++]=a.base+(size_t)j*9633792;
+   for(int j=0;j<a.count&&nbank*9633792ull<reused;j++)slots_bank[nbank++]=a.base+(size_t)j*9633792;
   }
  }
+ bank_size+=reused;
+ CK(cudaMalloc(&pw,sizeof(PromptWork)));
  CK(cudaMalloc(&full_table,256*8));
  CK(cudaMalloc(&history,(size_t)n*65536));
  CK(cudaMalloc(&batch_emb,(size_t)n*8192));CK(cudaMalloc(&batch_ids,n*4));CK(cudaMalloc(&positions,n*4));CK(cudaMalloc(&seq_cursor,4));
@@ -82,6 +86,7 @@ API begin_group(int n,int* id,int* pos){
 API end_group(){
  CK(cudaStreamSynchronize(st));
  if(cold_bank){CK(cudaFree(cold_bank));cold_bank=nullptr;}
+ CK(cudaFree(pw));pw=nullptr;
  CK(cudaFree(history));history=nullptr;
  CK(cudaFree(batch_emb));CK(cudaFree(batch_ids));CK(cudaFree(positions));CK(cudaFree(seq_cursor));
  CK(cudaFree(seq_routes));CK(cudaFree(full_table));batch_count=0;return 0;
@@ -94,7 +99,7 @@ static int fill_layer(int i,Pool &local){
   if(!local.tier[k])continue;
   int mapped=local.tier[k]==1;
   U* src=mapped?local.pin+local.slot[k]*local.size:local.file[k];
-  local.a[k]=cold_bank?cold_bank+used:slots_bank[used/local.size];
+  local.a[k]=used/local.size<nbank?slots_bank[used/local.size]:cold_bank+(used-nbank*local.size);
   size_t size=local.size;if(local.alt[k]){src=local.alt[k];size=7077888;}
   CK(cudaMemcpyAsync(local.a[k],src,size,cudaMemcpyHostToDevice,st));
   used+=local.size;traffic[1+(!mapped)]+=size;
@@ -115,7 +120,10 @@ API layer_group(int i,const int* pos,F *out,int all_logits,int *route_out){
  cudaGraphExec_t g[3]={};
  int latest=-1;
  CK(cudaMemsetAsync(seq_cursor,0,4,st));CK(cudaStreamSynchronize(st));
+ bool tiled=!all_logits && tensor_layers==5 && batch_count>=16;
+ HcArgs hc;hc.n_embd=4096;hc.rms_eps=1e-6f;
  for(int j=0;j<batch_count;j++){
+  if(tiled&&j%PT==0)before_attention(i,j,std::min(PT,batch_count-j),hc);
   int t=pos[j],phase=(t%128==127)?2:(t%4==3)?1:0;
   int bucket=(t/2048)*2+((t+1)/4>512);
   if(bucket!=latest){
@@ -124,14 +132,26 @@ API layer_group(int i,const int* pos,F *out,int all_logits,int *route_out){
   }
   if(!g[phase]){
    cudaGraph_t a=nullptr;CK(cudaStreamBeginCapture(st,cudaStreamCaptureModeRelaxed));
-   load_slot<<<16,256,0,st>>>(H,history,batch_emb,positions,batch_ids,seq_cursor,!i);
-   int ret=core_body(t,i,i+1,&local);
-   save_slot<<<16,256,0,st>>>(H,history,seq_cursor,seq_routes,sel);
+   int ret=0;
+   if(tiled){
+    F *x=buf,*slot=buf+4096,*tmp=buf+8192,*q=tmp+32768,*a=q+32768,*b=a+32768;
+    prompt_load<<<128,256,0,st>>>(pw,x,q,a,slot,positions,seq_cursor);
+    ret=attention_step(i,t,x,q,a,b,tmp,slot,true);
+    prompt_save<<<128,256,0,st>>>(pw,tmp,seq_cursor);
+   }else{
+    load_slot<<<16,256,0,st>>>(H,history,batch_emb,positions,batch_ids,seq_cursor,!i);
+    ret=core_body(t,i,i+1,&local);
+    save_slot<<<16,256,0,st>>>(H,history,seq_cursor,seq_routes,sel);
+   }
    advance_slot<<<1,1,0,st>>>(seq_cursor);
    CK(cudaStreamEndCapture(st,&a));if(ret)return ret;
    CK(cudaGraphInstantiate(&g[phase],a,0));CK(cudaGraphDestroy(a));
   }
   CK(cudaGraphLaunch(g[phase],st));
+  if(tiled&&(j%PT==PT-1||j+1==batch_count)){
+   after_attention(i,j-j%PT,1+j%PT,hc,local);
+   if(i==42&&j+1==batch_count)CK(cudaMemcpyAsync(H,history+j*16384,65536,cudaMemcpyDeviceToDevice,st));
+  }
   if(i==42&&out&&(all_logits||j==batch_count-1)){
    if(int ret=out_head(out+(all_logits?j:0)*129280))return ret;
   }

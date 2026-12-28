@@ -230,7 +230,7 @@ class Manager:
                 j.send(obj)
                 if j.ended:
                     self.cancel(j.id)
-            elif kind == "done":
+            elif kind in ("done", "error"):
                 self.current = None
                 self.finish(j, obj)
                 self.dispatch()

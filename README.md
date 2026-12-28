@@ -4,6 +4,8 @@
 
 Windows x64 · single SM120 GPU · source only. Download the [original checkpoint](https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash/tree/60d8d70770c6776ff598c94bb586a859a38244f1) yourself, drop its directory onto `Prepare.cmd`, then launch `Start-DSMoET-v2.cmd` after all checks pass. The converter reads local files only. No model weights, experts, compiled libraries or personal chats are distributed.
 
+**长上下文更新**　已有 v2 单文件模型只需更新源码并重新编译。请看[预填、内存快照及单路实测](LONG_CONTEXT.md)。
+
 ## 1. 准备电脑
 
 - Windows x64，CPU 支持 AVX2，显卡为 GPU 0 上的 RTX PRO 6000 Blackwell 96 GB。实测平台有 64 GiB 系统内存，余量较小，建议 96 GiB 以上。保留系统管理的 Windows 页面文件和足够的 SSD 扩展空间。加载前关闭其他大模型，至少留出 86.5 GiB 显存，内存下限按上下文和当前空闲显存计算。

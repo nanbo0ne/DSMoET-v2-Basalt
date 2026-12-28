@@ -5,6 +5,8 @@ import json, os, queue, re, sys, threading, time
 from time import perf_counter as clock
 from protocol import PROFILE, VOCAB, EOS, Output, validate_context
 
+from prefix_cache import PrefixCache, Pressure, headroom, group_size
+
 wire = sys.stdout.buffer
 requests = queue.Queue()
 cancelled = set()
@@ -144,7 +146,7 @@ def setup(context, check=False):
         PIN=14,
         RO=0,
         GROUP=1024,
-        GROUP_SIZE=4096,
+        GROUP_SIZE=6144,
         PROMOTE=cfg["promoted"],
         RARE=cfg["rare"],
         RESERVE=cfg["reserve"],
@@ -220,7 +222,7 @@ class Sampler:
 class Session:
     def __init__(self, r):
         self.r = r
-        self.committed = []
+        self.prefix = PrefixCache(r)
 
     def run(self, job):
         from tokenizers.decoders import DecodeStream
@@ -234,17 +236,7 @@ class Session:
         n = len(ids)
         assert n > 0 and cfg["limit"] > 0 and n + cfg["limit"] <= r.context
         assert min(ids) >= 0 and max(ids) < VOCAB
-        # Rolling attention and compressed KV only permit exact append to the last committed
-        # prefix. Never roll back or take an arbitrary shared substring from another conversation.
-        cached = 0
-        if (
-            cfg["cache"]
-            and self.committed
-            and n > len(self.committed)
-            and ids[: len(self.committed)] == self.committed
-        ):
-            cached = len(self.committed)
-        self.committed = []
+        cached = self.prefix.begin(ids, cfg["cache"])
         decoder = DecodeStream(skip_special_tokens=False)
         output = Output(cfg)
         sample = Sampler(cfg)
@@ -306,7 +298,9 @@ class Session:
                 batch_layer=layer,
                 batch=batch,
                 steps=steps,
-                prefill=round((at - cached) / pre, 2) if at > cached and pre else None,
+                prefill=round((at - cached + batch * (layer or 0) / 43) / pre, 2)
+                if (at > cached or layer) and pre else None,
+                checkpoints=len(self.prefix.points),
                 decode=round(steps / duration, 2) if steps and duration else None,
                 live=round(rate, 2) if rate is not None else None,
                 expert_mib=round(traffic / (2**20 * steps), 3) if steps else None,
@@ -337,48 +331,44 @@ class Session:
 
         try:
             check()
-            r.guard()
+            headroom(r, check)
             r.counters()
             r.mx()
             r.rare()
             stats("prefill", True)
-            # Same allocation rule as seqrun.group. Slice by layer for progress and cancellation.
-            while n - at >= 1024:
-                block = min(n - at, 4096)
-                free = r.guard()["free_vram"]
-                while block >= 1024:
-                    needed = ct.c_size_t()
-                    r.check(r.lib.batch_bytes(block, ct.byref(needed)))
-                    if free - needed.value / (1 << 30) >= 2.82:
-                        break
-                    block //= 2
-                if block < 1024:
-                    break
-                check()
-                mode = "分组预填"
-                a = np.asarray(ids[at : at + block], dtype="i4", order="C")
-                p = np.arange(at, at + block, dtype="i4")
-                r.check(r.lib.begin_group(block, a.ctypes.data, p.ctypes.data))
-                try:
-                    r.guard()
-                    for i in range(43):
-                        check()
-                        r.check(r.lib.layer_group(i, p.ctypes.data, x.ctypes.data, 0, None))
-                        if i % 4 == 2:
-                            r.guard()
-                        stats("prefill", layer=i + 1, batch=block)
-                finally:
-                    r.check(r.lib.end_group())
-                at += block
-            if at < n and mode == "分组预填":
-                mode = "分组与逐词预填"
+            # Leave a short tail so a retry or edited chat template can resume
+            # even when the previous answer or reasoning tokens are omitted.
+            anchor = n - 16 if cfg["cache"] and n - cached >= 272 else n
             while at < n:
                 check()
-                r.check(r.lib.step(ids[at], at, x.ctypes.data if at == n - 1 else None))
-                at += 1
-                if at % 64 == 0:
-                    r.guard()
-                stats("prefill")
+                free = headroom(r, check)
+                left = (anchor if at < anchor else n) - at
+                block = group_size(r, left, free)
+                if block:
+                    mode = "分组预填"
+                    a = np.asarray(ids[at : at + block], dtype="i4", order="C")
+                    p = np.arange(at, at + block, dtype="i4")
+                    r.check(r.lib.begin_group(block, a.ctypes.data, p.ctypes.data))
+                    try:
+                        for i in range(43):
+                            check()
+                            if i % 4 == 0:
+                                headroom(r, check)
+                            r.check(r.lib.layer_group(i, p.ctypes.data, x.ctypes.data if at+block==n else None, 0, None))
+                            stats("prefill", layer=i + 1, batch=block)
+                    finally:
+                        r.check(r.lib.end_group())
+                    at += block
+                else:
+                    if mode == "分组预填":
+                        mode = "分组与逐词预填"
+                    for _ in range(min(64, left)):
+                        check()
+                        r.check(r.lib.step(ids[at], at, x.ctypes.data if at == n - 1 else None))
+                        at += 1
+                        stats("prefill")
+                if cfg["cache"] and (block or at in (anchor, n) or at % 4096 == 0):
+                    self.prefix.save(ids, at)
             token = sample.pick(x)
             first = clock()
             r.counters()
@@ -414,14 +404,16 @@ class Session:
                     token = sample.pick(x)
                 steps += 1
                 if steps % 32 == 0:
-                    r.guard()
+                    headroom(r, check)
             tail, reason = output.finish(reason)
             dispatch(tail)
             metrics = stats("finished", True)
-            r.guard()
+            headroom(r, check)
             if cfg["cache"] and not output.stopped:
-                self.committed = ids + generated[:-1]
+                self.prefix.commit(ids + generated[:-1])
             emit("done", id=uid, reason=reason, metrics=metrics)
+        except Pressure as exc:
+            emit("error", id=uid, message=str(exc), status=503, metrics=stats("paused", True))
         except Cancelled:
             emit("done", id=uid, reason="cancelled", metrics=stats("cancelled", True))
         finally:

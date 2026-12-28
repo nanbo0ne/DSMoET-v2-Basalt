@@ -195,7 +195,10 @@ __device__ inline float local_gain(const Expert &p,int k){
 API scale_iq(float gain){
  CK(cudaMemcpyToSymbol(iqgain,&gain,4));return 0;
 }
-template<int T,bool Mixed=false>__global__ void gu(Expert p,int *ids,block_q8_1 *x,F *out,ActDigits *xd=nullptr){
+template<int T,bool Mixed=false,bool Batch=false>__global__ void gu(Expert p,int *ids,block_q8_1 *x,F *out,ActDigits *xd=nullptr){
+ if constexpr(Batch){
+  int t=blockIdx.z;ids+=t*6;x+=t*128;out+=t*12288;xd+=t*64;
+ }
  if constexpr(Mixed)if(p.tag&&p.tag[ids[blockIdx.y]]==2){rare_body<true>(p,ids,x,out);return;}
  if constexpr(Mixed)if(!p.tag||p.tag[ids[blockIdx.y]]){
   if(blockIdx.x<128)tensor_body<true>(p,ids,xd,x,out);
@@ -208,7 +211,10 @@ template<int T,bool Mixed=false>__global__ void gu(Expert p,int *ids,block_q8_1 
  F a=row_dot<T>(w,x,4096/Fmt<T>::qk,l),b=row_dot<T>(w+stride*2048,x,4096/Fmt<T>::qk,l);
  if(!l){float g=local_gain(p,ids[e]);out[e*2048+r]=act(a*g,b*g);}
 }
-template<int T,bool Mixed=false>__global__ void down(Expert p,int *ids,block_q8_1 *x,F *out,ActDigits *xd=nullptr){
+template<int T,bool Mixed=false,bool Batch=false>__global__ void down(Expert p,int *ids,block_q8_1 *x,F *out,ActDigits *xd=nullptr){
+ if constexpr(Batch){
+  int t=blockIdx.z;ids+=t*6;x+=t*384;out+=t*24576;xd+=t*192;
+ }
  if constexpr(Mixed)if(p.tag&&p.tag[ids[blockIdx.y]]==2){rare_body<false>(p,ids,x,out);return;}
  if constexpr(Mixed)if(!p.tag||p.tag[ids[blockIdx.y]]){
   if(blockIdx.x<256)tensor_body<false>(p,ids,xd,x,out);
@@ -265,22 +271,12 @@ __global__ void trace6(int *ids,F *w,int *rd,F *rw){
   int j=threadIdx.x; rd[j]=ids[j];rw[j]=w[j];
 }
 #define MARK(k) if(profiling)CK(cudaEventRecord(events[i][k],st))
-static int core_body(int t,int start=0,int end=43,const Pool *override_pool=nullptr){
- if(!override_pool)embed<<<64,256,0,st>>>(G.emb,H);
- HcArgs hc;hc.n_embd=4096;hc.rms_eps=1e-6f;
- RouterArgs ra;ra.n_expert=256;ra.n_embd=4096;ra.k=6;ra.weight_scale=1.5f;
- F *x=buf,*y=x+4096,*tmp=y+4096,*q=tmp+32768,*a=q+32768,*b=a+32768,*w=b+32768;
- for(int i=start;i<end;i++){
+static int attention_step(int i,int t,F *x,F *q,F *a,F *b,F *tmp,F *slot,bool loaded){
   const auto& l=L[i];int ratio=i<2?0:(i%2?128:4);
-  MARK(0);
-  hc_mixes(H,l.af,l.as,l.ab,1,hc,W,C,st);
-  hc_pre(H,C,24,1,4096,y,st);
-  rms(y,l.an,x,4096);
-  v8<4096>(x,l.qa,tmp,1024);rms(tmp,l.qn,a,1024);v8<1024>(a,l.qb,tmp,32768);
-  rms(tmp,ones,q,512,64);rope<<<64,32,0,st>>>(q,0,ratio,1);
+  rope<<<64,32,0,st>>>(q,0,ratio,1);
   if(ratio==4&&index_step(i,t,x,a,tmp,b))return -12;
-  F *keys=K+i*640*512,*slot=a;
-  v8<4096>(x,l.kv,tmp,512);rms(tmp,l.kn,slot,512);
+  F *keys=K+i*640*512;
+  if(!loaded){v8<4096>(x,l.kv,tmp,512);rms(tmp,l.kn,slot,512);}
   rope<<<1,32,0,st>>>(slot,0,ratio,1);ring_store<<<1,512,0,st>>>(slot,keys);
   if(ratio){
    F *av=A+i*128*1024,*sc=S+i*128*1024;int width=ratio==4?1024:512;
@@ -302,6 +298,22 @@ static int core_body(int t,int start=0,int end=43,const Pool *override_pool=null
   score<<<64,256,0,st>>>(q,keys,l.sink,probs,ratio);
   aggregate<<<dim3(8,64),64,0,st>>>(probs,keys,tmp,ratio);
   rope<<<64,32,0,st>>>(tmp,0,ratio,-1);
+  return 0;
+}
+static int core_body(int t,int start=0,int end=43,const Pool *override_pool=nullptr){
+ if(!override_pool)embed<<<64,256,0,st>>>(G.emb,H);
+ HcArgs hc;hc.n_embd=4096;hc.rms_eps=1e-6f;
+ RouterArgs ra;ra.n_expert=256;ra.n_embd=4096;ra.k=6;ra.weight_scale=1.5f;
+ F *x=buf,*y=x+4096,*tmp=y+4096,*q=tmp+32768,*a=q+32768,*b=a+32768,*w=b+32768;
+ for(int i=start;i<end;i++){
+  const auto& l=L[i];
+  MARK(0);
+  hc_mixes(H,l.af,l.as,l.ab,1,hc,W,C,st);
+  hc_pre(H,C,24,1,4096,y,st);
+  rms(y,l.an,x,4096);
+  v8<4096>(x,l.qa,tmp,1024);rms(tmp,l.qn,a,1024);v8<1024>(a,l.qb,tmp,32768);
+  rms(tmp,ones,q,512,64);
+  if(int err=attention_step(i,t,x,q,a,b,tmp,a,false))return err;
   compact_mv<4096,1024><<<8192,256,0,st>>>(tmp,(U*)l.oa,a,8192);
   v8<8192>(a,l.ob,y,4096);
   hc_post(y,H,C,24,1,4096,H,st);
@@ -443,3 +455,5 @@ API next_id(int id,int t){
 
 #include <vector>
 #include "r_seq.cuh"
+
+#include "prefix.cuh"

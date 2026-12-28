@@ -32,7 +32,7 @@ def check_files(r, config):
         "Model and expert map are inconsistent.",
     )
     lib = c.CDLL(str(HERE / "small4.dll"))
-    ensure(lib.d4_pack_abi() == 2, "This package needs the v2 DLL. Run Build.cmd.")
+    ensure(lib.d4_pack_abi() == 2 and hasattr(lib, "rolling_state"), "This package needs the v2 DLL. Run Build.cmd.")
     nv = c.WinDLL(str(Path(os.environ["SystemRoot"]) / "System32" / "nvml.dll"))
     ensure(nv.nvmlInit_v2() == 0, "NVML failed. Check the NVIDIA driver.")
     try:
